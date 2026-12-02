@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+.vscode/
+# saved collections (each person's own data, not code)
+data.json
