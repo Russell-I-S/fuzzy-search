@@ -1,109 +1,52 @@
-# Fuzzy Search
-Fuzzy Search microservice for PNW Monoliths CS361.
+# fuzzy-search
 
-A small search service that any of our sites can use. A site makes a collection (bags,
-devices, workouts...), picks which fields to search, and adds, updates and removes items as
-its own data changes. Searching returns the closest matches first, each with a 0-100 score,
-even when the search is misspelled, only part of a name, or has the words in a different
-order ("speedy monogrm" finds "Speedy 30 Monogram"). Collections are saved to `data.json`
-so they're still there after the service restarts. Uses Python and Flask.
+Flask microservice that searches a saved collection of items and finds the closest matches, even with typos, partial names, or words out of order.
 
-- Base URL: `http://127.0.0.1:5047`
-- Communication: REST API (JSON in, JSON out)
+## Run
 
-## Running it
-
-1. Open a terminal in this folder
-2. Make a virtual environment: `python -m venv .venv`
-3. Turn it on: `.venv\Scripts\activate.bat` (Command Prompt), `.venv\Scripts\Activate.ps1` (PowerShell), or `source .venv/bin/activate` (Mac/Linux)
-4. Install Flask: `python -m pip install -r requirements.txt`
-5. Start the service:
 ```sh
+python -m venv .venv
+.venv\Scripts\activate.bat
+pip install -r requirements.txt
 cd src
 python app.py
 ```
-The service runs at http://127.0.0.1:5047
+
+Runs on http://127.0.0.1:5047. Test it with `python test_program.py` from this folder.
 
 ## How to request data
 
-| What | Method and path | Body | Write key? |
-| ---- | --------------- | ---- | ---------- |
-| make a collection | `POST /collections` | `{"name": "bags", "fields": ["name", "serial"]}` | no |
-| add or update an item | `PUT /collections/<name>/items/<id>` | the item, like `{"name": "Alma BB"}` | yes |
-| remove an item | `DELETE /collections/<name>/items/<id>` | none | yes |
-| get one item | `GET /collections/<name>/items/<id>` | none | no |
-| search | `GET /collections/<name>/search?q=<words>&limit=10` | none | no |
+| Method | Path | Body | Needs `X-Write-Key` header |
+| ------ | ---- | ---- | -------------------------- |
+| POST | `/collections` | `{"name": "bags", "fields": ["name", "serial"]}` | no |
+| PUT | `/collections/<name>/items/<id>` | the item, like `{"name": "Alma BB"}` | yes |
+| DELETE | `/collections/<name>/items/<id>` | none | yes |
+| GET | `/collections/<name>/search?q=<words>&limit=10` | none | no |
 
-- `fields` is the list of item fields the search looks at.
-- Making a collection sends back its `write_key`. That's the only time you get it, so keep
-  it on your server (in your `.env`). Send it in an `X-Write-Key` header to add, update or
-  remove items.
-- `PUT` replaces the whole item, so an update needs every field, not just the changed one.
-- `limit` is optional and defaults to 10.
-
-Example request (Python):
+Making a collection gives back a `write_key`. Save it, you need it to add or remove items.
 
 ```python
-import json
-import urllib.request
-import urllib.parse
-import urllib.error
+import json, urllib.request, urllib.parse
 
-# make the collection once and save the key it sends back
-body = {"name": "bags", "fields": ["name", "serial"]}
-request = urllib.request.Request("http://127.0.0.1:5047/collections", data=json.dumps(body).encode("utf-8"),
-                                 headers={"Content-Type": "application/json"}, method="POST")
-write_key = json.loads(urllib.request.urlopen(request).read().decode("utf-8"))["write_key"]
-
-# add an item
-item = {"name": "Speedy 30 Monogram", "serial": "SN4521"}
-request = urllib.request.Request("http://127.0.0.1:5047/collections/bags/items/bag-7", data=json.dumps(item).encode("utf-8"),
-                                 headers={"Content-Type": "application/json", "X-Write-Key": write_key}, method="PUT")
-urllib.request.urlopen(request)
-
-# search
-search_url = "http://127.0.0.1:5047/collections/bags/search?q=" + urllib.parse.quote("speedy monogrm")
+url = "http://127.0.0.1:5047/collections/bags/search?q=" + urllib.parse.quote("speedy monogrm")
+response = urllib.request.urlopen(url)
 ```
 
 ## How to receive data
 
-Everything comes back as JSON in the response to the same request.
-
-- Search: `200` with the matches, highest score first. Nothing matching is still a `200`, just
-  with an empty `results` list. Items scoring under 60 are left out.
-```json
-{"query": "speedy monogrm", "results": [
-  {"id": "bag-7", "score": 96, "item": {"name": "Speedy 30 Monogram", "serial": "SN4521", "id": "bag-7"}}
-]}
-```
-- Make a collection: `201` with `{"name": ..., "fields": [...], "write_key": "..."}`
-- Add/update an item: `200` with `{"saved": {...the item...}}`
-- Remove an item: `200` with `{"removed": "<id>"}`
-- Errors: JSON `{"error": "<what went wrong>"}` with one of these codes:
-  - `400` bad body, missing fields, or an empty search
-  - `401` missing or wrong write key
-  - `403` the write key belongs to a different collection
-  - `404` no collection or item with that name or id
-  - `409` a collection with that name already exists
-
-Example of receiving (Python):
+Responses are JSON. A search returns matches sorted by score (0-100). No matches is still a 200 with an empty list.
 
 ```python
-try:
-    with urllib.request.urlopen(search_url) as response:
-        data = json.loads(response.read().decode("utf-8"))
-        for result in data["results"]:
-            print(result["score"], result["item"]["name"])
-
-except urllib.error.HTTPError as error:
-    # 400/401/403/404 errors end up here, the body has the error message
-    problem = json.loads(error.read().decode("utf-8"))
-    print(error.code, problem["error"])
+data = json.loads(response.read().decode("utf-8"))
+for result in data["results"]:
+    print(result["score"], result["item"]["name"])
 ```
 
-The full test program is in `test_program.py`. Start the service, then run
-`python test_program.py` from this folder. It runs the cases for both user stories plus the
-write key and error checks, and prints PASS or FAIL for each one.
+```json
+{"query": "speedy monogrm", "results": [{"id": "bag-7", "score": 97, "item": {"name": "Speedy 30 Monogram"}}]}
+```
+
+Errors come back as `{"error": "..."}` with 400 (bad request), 401 (missing or wrong key), 403 (key for a different collection), 404 (not found), or 409 (collection already exists).
 
 ## UML sequence diagram
 
@@ -111,22 +54,15 @@ write key and error checks, and prints PASS or FAIL for each one.
 sequenceDiagram
     actor Client as Test program
     participant API as fuzzy-search
-    participant File as data.json
-
-    Client->>API: POST /collections (name, fields)
-    API->>File: save_data()
-    API-->>Client: 201 with write_key
 
     Client->>API: PUT /collections/bags/items/bag-7 (item + X-Write-Key)
-    API->>API: check_key()
     alt key is right
-        API->>File: save_data()
-        API-->>Client: 200 saved item
+        API-->>Client: 200 saved
     else no key or wrong key
-        API-->>Client: 401 or 403 JSON error
+        API-->>Client: 401 or 403 error
     end
 
     Client->>API: GET /collections/bags/search?q=speedy monogrm
-    API->>API: score_item() for every item
+    API->>API: score_item() for each item
     API-->>Client: 200 results sorted by score
 ```
